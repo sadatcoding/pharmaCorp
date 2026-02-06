@@ -1,0 +1,348 @@
+<?php
+/**
+ * Exemple d'intégration des uploads dans admin/products.php
+ * À ajouter à la page de gestion des produits
+ */
+
+// À placer dans la section <head>
+?>
+<style>
+    .upload-zone {
+        border: 2px dashed #2563eb;
+        border-radius: 8px;
+        padding: 2rem;
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        background: linear-gradient(135deg, rgba(37, 99, 235, 0.1) 0%, rgba(96, 165, 250, 0.1) 100%);
+    }
+
+    .upload-zone:hover,
+    .upload-zone.dragover {
+        border-color: #1d4ed8;
+        background: linear-gradient(135deg, rgba(29, 78, 216, 0.15) 0%, rgba(59, 130, 246, 0.15) 100%);
+    }
+
+    .upload-zone input {
+        display: none;
+    }
+
+    .upload-zone p {
+        margin: 0;
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .upload-zone small {
+        display: block;
+        color: #94a3b8;
+        margin-top: 0.5rem;
+    }
+
+    .image-preview {
+        margin-top: 1rem;
+        max-width: 200px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+
+    .upload-progress {
+        margin-top: 1rem;
+        display: none;
+    }
+
+    .progress-bar {
+        width: 100%;
+        height: 6px;
+        background: #e2e8f0;
+        border-radius: 3px;
+        overflow: hidden;
+    }
+
+    .progress-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #2563eb, #3b82f6);
+        width: 0%;
+        transition: width 0.3s ease;
+    }
+
+    .upload-message {
+        margin-top: 1rem;
+        padding: 1rem;
+        border-radius: 4px;
+        display: none;
+    }
+
+    .upload-message.success {
+        background: rgba(22, 163, 74, 0.1);
+        color: #15803d;
+        border-left: 4px solid #16a34a;
+        display: block;
+    }
+
+    .upload-message.error {
+        background: rgba(220, 38, 38, 0.1);
+        color: #991b1b;
+        border-left: 4px solid #dc2626;
+        display: block;
+    }
+
+    .file-info {
+        margin-top: 1rem;
+        padding: 1rem;
+        background: #f8fafc;
+        border-radius: 4px;
+        font-size: 0.9rem;
+    }
+
+    .file-info p {
+        margin: 0.25rem 0;
+        color: #475569;
+    }
+
+    .btn-delete-image {
+        background: #dc2626;
+        color: white;
+        padding: 0.4rem 0.8rem;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 0.8rem;
+        margin-top: 0.5rem;
+    }
+
+    .btn-delete-image:hover {
+        background: #b91c1c;
+    }
+</style>
+
+<?php
+// À placer dans la zone du formulaire produit
+?>
+
+<h3>Image du produit</h3>
+
+<div class="upload-zone" id="uploadZone">
+    <input type="file" id="imageInput" accept="image/jpeg,image/png,image/webp,image/gif">
+    <p>📁 Glissez-déposez votre image ici</p>
+    <small>ou cliquez pour sélectionner (Max: 10 MB)</small>
+</div>
+
+<div id="imagePreview"></div>
+
+<div class="upload-progress" id="uploadProgress">
+    <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <small id="progressText">Envoi en cours...</small>
+</div>
+
+<div id="uploadMessage" class="upload-message"></div>
+
+<!-- Champ caché pour stocker le chemin de l'image -->
+<input type="hidden" name="image_path" id="imagePath" value="">
+
+<script>
+// Configuration
+const uploadZone = document.getElementById('uploadZone');
+const imageInput = document.getElementById('imageInput');
+const uploadProgress = document.getElementById('uploadProgress');
+const progressFill = document.getElementById('progressFill');
+const uploadMessage = document.getElementById('uploadMessage');
+const imagePath = document.getElementById('imagePath');
+const previewContainer = document.getElementById('imagePreview');
+
+const produitId = new URLSearchParams(window.location.search).get('edit') || 'nouveau';
+
+// Événement click sur la zone
+uploadZone.addEventListener('click', () => imageInput.click());
+
+// Drag & Drop
+uploadZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadZone.classList.add('dragover');
+});
+
+uploadZone.addEventListener('dragleave', () => {
+    uploadZone.classList.remove('dragover');
+});
+
+uploadZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadZone.classList.remove('dragover');
+    
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+        handleFileSelect(files[0]);
+    }
+});
+
+// Sélection de fichier
+imageInput.addEventListener('change', (e) => {
+    if (e.target.files.length > 0) {
+        handleFileSelect(e.target.files[0]);
+    }
+});
+
+// Traiter la sélection de fichier
+function handleFileSelect(file) {
+    // Validation au niveau du client
+    const maxSize = 10 * 1024 * 1024; // 10 MB
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    
+    if (file.size > maxSize) {
+        showMessage('Le fichier dépasse 10 MB', 'error');
+        return;
+    }
+    
+    if (!allowedTypes.includes(file.type)) {
+        showMessage('Format non autorisé. JPG, PNG, WebP, GIF uniquement', 'error');
+        return;
+    }
+    
+    // Afficher l'aperçu
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        previewContainer.innerHTML = `
+            <img src="${e.target.result}" class="image-preview" alt="Aperçu">
+            <div class="file-info">
+                <p><strong>Nom:</strong> ${file.name}</p>
+                <p><strong>Taille:</strong> ${formatTaille(file.size)}</p>
+                <p><strong>Type:</strong> ${file.type}</p>
+            </div>
+        `;
+    };
+    reader.readAsDataURL(file);
+    
+    // Uploader le fichier
+    uploadFile(file);
+}
+
+// Fonction pour formater la taille
+function formatTaille(bytes) {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+}
+
+// Upload le fichier via API
+async function uploadFile(file) {
+    const formData = new FormData();
+    formData.append('image', file);
+    formData.append('produit_id', produitId);
+    
+    uploadProgress.style.display = 'block';
+    
+    try {
+        const xhr = new XMLHttpRequest();
+        
+        // Suivre la progression
+        xhr.upload.addEventListener('progress', (e) => {
+            if (e.lengthComputable) {
+                const percentComplete = (e.loaded / e.total) * 100;
+                progressFill.style.width = percentComplete + '%';
+                document.getElementById('progressText').textContent = 
+                    'Envoi en cours: ' + Math.round(percentComplete) + '%';
+            }
+        });
+        
+        // Complétude
+        xhr.addEventListener('load', () => {
+            uploadProgress.style.display = 'none';
+            
+            if (xhr.status === 200) {
+                const response = JSON.parse(xhr.responseText);
+                
+                if (response.statut) {
+                    showMessage('✓ Image uploadée avec succès!', 'success');
+                    imagePath.value = response.data.chemin;
+                    
+                    // Mettre à jour l'aperçu
+                    previewContainer.innerHTML = `
+                        <img src="/${response.data.chemin}" class="image-preview" alt="Image uploadée">
+                        <button type="button" class="btn-delete-image" onclick="deleteImage()">
+                            🗑️ Supprimer l'image
+                        </button>
+                    `;
+                } else {
+                    showMessage('Erreur: ' + (response.erreurs ? response.erreurs.join(', ') : response.message), 'error');
+                }
+            } else {
+                showMessage('Erreur serveur: ' + xhr.status, 'error');
+            }
+        });
+        
+        // Erreur
+        xhr.addEventListener('error', () => {
+            uploadProgress.style.display = 'none';
+            showMessage('Erreur de connexion', 'error');
+        });
+        
+        xhr.open('POST', '/api_upload.php');
+        xhr.send(formData);
+        
+    } catch (error) {
+        uploadProgress.style.display = 'none';
+        showMessage('Erreur: ' + error.message, 'error');
+    }
+}
+
+// Afficher les messages
+function showMessage(text, type) {
+    uploadMessage.textContent = text;
+    uploadMessage.className = 'upload-message ' + type;
+    
+    if (type === 'success') {
+        setTimeout(() => {
+            uploadMessage.className = 'upload-message';
+        }, 5000);
+    }
+}
+
+// Supprimer l'image
+async function deleteImage() {
+    if (!imagePath.value) return;
+    
+    if (!confirm('Êtes-vous sûr de vouloir supprimer l\'image?')) return;
+    
+    try {
+        const response = await fetch(
+            `/api_upload.php?fichier=${encodeURIComponent(imagePath.value)}`,
+            { method: 'DELETE' }
+        );
+        
+        const data = await response.json();
+        
+        if (data.statut) {
+            showMessage('✓ Image supprimée', 'success');
+            imagePath.value = '';
+            previewContainer.innerHTML = '';
+        } else {
+            showMessage('Erreur lors de la suppression', 'error');
+        }
+    } catch (error) {
+        showMessage('Erreur: ' + error.message, 'error');
+    }
+}
+</script>
+
+<?php
+/**
+ * À intégrer dans le traitement du formulaire (PHP):
+ * 
+ * if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['save_product'])) {
+ *     $image_path = $_POST['image_path'] ?? '';
+ *     
+ *     // Si ancienne image et nouvelle image uploadée, supprimer l'ancienne
+ *     if (!empty($old_image) && $old_image !== $image_path) {
+ *         supprimerImage($old_image);
+ *     }
+ *     
+ *     // Sauvegarder dans BD
+ *     modifierProduit($id, $nom, $desc, $prix, $stock, $categorie, $image_path);
+ * }
+ */
+?>

@@ -1,0 +1,53 @@
+# ==================== SÉCURITÉ UPLOADS ====================
+# Fichier de configuration pour Apache
+
+# Bloquer l'accès direct aux scripts PHP
+<FilesMatch "\.php$">
+    <IfModule mod_authz_core.c>
+        Allow from none
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Autoriser les images et fichiers médias
+<FilesMatch "\.(jpg|jpeg|png|gif|webp|svg)$">
+    <IfModule mod_authz_core.c>
+        Allow from all
+    </IfModule>
+    Header set Cache-Control "max-age=31536000, public"
+</FilesMatch>
+
+# Bloquer l'exécution de scripts
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+
+# Bloquer le répertoire parental
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Allow from none
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Headers de sécurité
+<IfModule mod_headers.c>
+    # Empêcher le MIME sniffing
+    Header always set X-Content-Type-Options "nosniff"
+    
+    # Empêcher le clickjacking
+    Header always set X-Frame-Options "SAMEORIGIN"
+    
+    # Activer XSS protection
+    Header always set X-XSS-Protection "1; mode=block"
+    
+    # Désactiver le cache pour les fichiers sensibles
+    Header set Cache-Control "public, must-revalidate, max-age=0"
+</IfModule>
+
+# Désactiver la listage de répertoire
+Options -Indexes
+
+# Redirects personnalisés
+ErrorDocument 403 "Accès refusé"
+ErrorDocument 404 "Fichier non trouvé"
